@@ -1,0 +1,36 @@
+FirstName,LastName,Gr,StudentId,CY Period,CY Description,CY Description.1,CY Term
+Maya,Ramirez,11,1001,1,ENG10,English 10,S2
+Maya,Ramirez,11,1001,2,BIO,Biology,S2
+Maya,Ramirez,11,1001,3,ALG2,Algebra II,S2
+Maya,Ramirez,11,1001,4,WHIST,World History,S2
+Maya,Ramirez,11,1001,5,SPAN2,Spanish II,S2
+Maya,Ramirez,11,1001,6,GEOM,Geometry,S2
+Maya,Ramirez,11,1001,7,PHYS,Physics,S2
+Leo,Chen,11,1002,1,ENG10,English 10,S2
+Leo,Chen,11,1002,2,BIO,Biology,S2
+Leo,Chen,11,1002,3,ALG2,Algebra II,S2
+Leo,Chen,11,1002,4,WHIST,World History,S2
+Leo,Chen,11,1002,5,SPAN2,Spanish II,S2
+Leo,Chen,11,1002,6,GEOM,Geometry,S2
+Leo,Chen,11,1002,7,PHYS,Physics,S2
+Ava,Patel,11,1003,1,ENG10,English 10,S2
+Ava,Patel,11,1003,2,BIO,Biology,S2
+Ava,Patel,11,1003,3,ALG2,Algebra II,S2
+Ava,Patel,11,1003,4,WHIST,World History,S2
+Ava,Patel,11,1003,5,SPAN2,Spanish II,S2
+Ava,Patel,11,1003,6,GEOM,Geometry,S2
+Ava,Patel,11,1003,7,PHYS,Physics,S2
+Noah,Garcia,11,1004,1,ENG10,English 10,S2
+Noah,Garcia,11,1004,2,BIO,Biology,S2
+Noah,Garcia,11,1004,3,ALG2,Algebra II,S2
+Noah,Garcia,11,1004,4,WHIST,World History,S2
+Noah,Garcia,11,1004,5,SPAN2,Spanish II,S2
+Noah,Garcia,11,1004,6,GEOM,Geometry,S2
+Noah,Garcia,11,1004,7,PHYS,Physics,S2
+Emma,Nguyen,11,1005,1,ENG10,English 10,S2
+Emma,Nguyen,11,1005,2,BIO,Biology,S2
+Emma,Nguyen,11,1005,3,ALG2,Algebra II,S2
+Emma,Nguyen,11,1005,4,WHIST,World History,S2
+Emma,Nguyen,11,1005,5,SPAN2,Spanish II,S2
+Emma,Nguyen,11,1005,6,GEOM,Geometry,S2
+Emma,Nguyen,11,1005,7,PHYS,Physics,S2
