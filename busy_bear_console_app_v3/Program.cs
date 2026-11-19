@@ -10,6 +10,7 @@ using OxyPlot.ImageSharp;
 using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
+using System.Globalization;
 
 // Notes 6/30/2025
 // Student reflection on previous attendance - a feature to be added to the app
@@ -57,6 +58,14 @@ namespace busy_bear_console_app_v3
     {
         static void Main(string[] args)
         {
+            var culture = CultureInfo.GetCultureInfo("en-US");
+            CultureInfo.DefaultThreadCurrentCulture = culture;
+            CultureInfo.DefaultThreadCurrentUICulture = culture;
+            CultureInfo.CurrentCulture = culture;
+            CultureInfo.CurrentUICulture = culture;
+
+            PdfSharp.Fonts.GlobalFontSettings.UseWindowsFontsUnderWindows = true;
+
             try
             {
                 string connectionString = 
@@ -64,12 +73,12 @@ namespace busy_bear_console_app_v3
                     ?? throw new InvalidOperationException(
                     "Environment variable BUSYBEAR_SQL_CONNECTION is not set.");
 
-                string attendancePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "Data", "Attendance Data Oct 26.csv");
-                string gradePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "Data", "Grade Data Oct 26.csv");
-                string schedulePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "Data", "Schedule Data Oct 26.csv");
-                string advisorPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "Data", "Advisor Data Oct 26.csv");
+                string attendancePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "Data", "anon_att_test_v3.csv");
+                string gradePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "Data", "anon_grd_test_v3.csv");
+                string schedulePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "Data", "anon_sch_test_v3.csv");
+                string advisorPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "Data", "anon_advisor_text_v3.csv");
 
-                string totalAbsencesPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "Data", "Total Absences Oct 26.csv");
+                string totalAbsencesPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "Data", "anon_tot_abs_test_v3.csv");
 
                 // THE THREE BELOW HERE ARE WHAT TO USE WHEN TESTING
                 //string attendancePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "Data", "Test", "anon_att_test_v3.csv");
@@ -132,9 +141,14 @@ namespace busy_bear_console_app_v3
                 PdfGenTesting.GenerateReports(allStudents, allGrades, allAttendance, allSchedules, reportsFolder);
 
                 Console.WriteLine("Data import completed successfully.");
-                Console.Beep(800, 300);
-                Console.Beep(1000, 300);
-                Console.Beep(1200, 500);
+
+                if (OperatingSystem.IsWindows())
+                {
+                    Console.Beep(800, 300);
+                    Console.Beep(1000, 300);
+                    Console.Beep(1200, 500);
+                }
+                
                 Console.WriteLine("Press Enter to exit...");
                 Console.ReadLine();
 
