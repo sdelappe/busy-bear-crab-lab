@@ -109,8 +109,9 @@ namespace busy_bear_console_app_v3
                         int studentId = int.Parse(cols[3]);
                         var date = DateTime.ParseExact(
                             cols[5].Trim(),
-                            "MM/dd/yyyy",
-                            CultureInfo.InvariantCulture
+                            new[] { "M/d/yyyy", "MM/dd/yyyy" },  
+                            CultureInfo.InvariantCulture,
+                            DateTimeStyles.None
                             );
                         var day = cols[6];
 
@@ -172,8 +173,9 @@ namespace busy_bear_console_app_v3
                         var grade = fields[5];
                         var date = DateTime.ParseExact(
                             fields[6].Trim(),
-                            "MM/dd/yyyy",
-                            CultureInfo.InvariantCulture
+                            new[] { "M/d/yyyy", "MM/dd/yyyy" },
+                            CultureInfo.InvariantCulture,
+                            DateTimeStyles.None
                         );
 
                         records.Add(new GradeRecord

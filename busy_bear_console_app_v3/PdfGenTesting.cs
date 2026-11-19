@@ -87,9 +87,9 @@ namespace busy_bear_console_app_v3
                         //}
 
                         //var minDate = studentAttendance.Any() ? studentAttendance.Min(a => a.Date) : DateTime.Now.AddMonths(-1); // needs to be changed to start of the school year
-                        var minDate = new DateTime(2026, 8, 25);
+                        var minDate = new DateTime(2024, 4, 1);
                         //var maxDate = DateTime.Now; // needs to be changed to the most recent date in the database, not the current date
-                        var maxDate = new DateTime(2026, 10, 23);
+                        var maxDate = new DateTime(2024, 4, 30);
 
                         var allFridays = new List<DateTime>();
                         for (var d = minDate.AddDays(((int)DayOfWeek.Friday - (int)minDate.DayOfWeek + 7) % 7); d <= maxDate; d = d.AddDays(7))

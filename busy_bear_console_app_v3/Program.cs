@@ -58,6 +58,7 @@ namespace busy_bear_console_app_v3
     {
         static void Main(string[] args)
         {
+            PdfSharp.Fonts.GlobalFontSettings.UseWindowsFontsUnderWindows = true;
             var culture = CultureInfo.GetCultureInfo("en-US");
             CultureInfo.DefaultThreadCurrentCulture = culture;
             CultureInfo.DefaultThreadCurrentUICulture = culture;
@@ -76,7 +77,7 @@ namespace busy_bear_console_app_v3
                 string attendancePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "Data", "anon_att_test_v3.csv");
                 string gradePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "Data", "anon_grd_test_v3.csv");
                 string schedulePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "Data", "anon_sch_test_v3.csv");
-                string advisorPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "Data", "anon_advisor_text_v3.csv");
+                string advisorPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "Data", "anon_advisor_test_v3.csv");
 
                 string totalAbsencesPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "Data", "anon_tot_abs_test_v3.csv");
 
