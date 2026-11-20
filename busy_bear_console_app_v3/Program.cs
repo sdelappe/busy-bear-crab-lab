@@ -131,10 +131,15 @@ namespace busy_bear_console_app_v3
 
 
 
-                // Create reports folder
-                var desktopPath = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
+                // Create reports folder: BUSYBEAR_OUTPUT_DIR if set, otherwise Desktop\Reports as before
+                var baseOutputDir = Environment.GetEnvironmentVariable("BUSYBEAR_OUTPUT_DIR");
+                if (string.IsNullOrWhiteSpace(baseOutputDir))
+                {
+                    baseOutputDir = Path.Combine(
+                        Environment.GetFolderPath(Environment.SpecialFolder.Desktop), "Reports");
+                }
                 var dateFolder = DateTime.Now.ToString("yyyyMMdd");
-                var reportsFolder = Path.Combine(desktopPath, "Reports", dateFolder);
+                var reportsFolder = Path.Combine(baseOutputDir, dateFolder);
                 Directory.CreateDirectory(reportsFolder);
 
                 // Generate PDF reports
