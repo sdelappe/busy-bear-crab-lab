@@ -74,27 +74,18 @@ namespace busy_bear_console_app_v3
                     ?? throw new InvalidOperationException(
                     "Environment variable BUSYBEAR_SQL_CONNECTION is not set.");
 
-                string attendancePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "Data", "anon_att_test_v3.csv");
-                string gradePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "Data", "anon_grd_test_v3.csv");
-                string schedulePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "Data", "anon_sch_test_v3.csv");
-                string advisorPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "Data", "anon_advisor_test_v3.csv");
+                // Where input CSVs come from: BUSYBEAR_DATA_DIR if set, otherwise Assets\Data next to the app
+                var dataDir = Environment.GetEnvironmentVariable("BUSYBEAR_DATA_DIR");
+                if (string.IsNullOrWhiteSpace(dataDir))
+                {
+                    dataDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "Data");
+                }
 
-                string totalAbsencesPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "Data", "anon_tot_abs_test_v3.csv");
-
-                // THE THREE BELOW HERE ARE WHAT TO USE WHEN TESTING
-                //string attendancePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "Data", "Test", "anon_att_test_v3.csv");
-                //string gradePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "Data", "Test", "anon_grd_test_v3.csv");
-                //string schedulePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "Data", "Test", "anon_sch_test_v3.csv");
-                //string advisorPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "Data", "Test", "anon_advisor_test_v3.csv");
-
-                //string attendancePath = "anon_att_test_v3.csv";
-                //string gradePath = "anon_grd_test_v3.csv";
-                //string schedulePath = "anon_sch_test_v3.csv";
-
-                //string attendancePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Data", "LR Att Data Jun.csv");
-                //string attendancePath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Assets", "Data", "LR Logo.jpg");
-                //string gradePath = "LR Grade Data Jun.csv";
-                //string schedulePath = "LR Sched Data Jun.csv";
+                string attendancePath = Path.Combine(dataDir, "anon_att_test_v3.csv");
+                string gradePath = Path.Combine(dataDir, "anon_grd_test_v3.csv");
+                string schedulePath = Path.Combine(dataDir, "anon_sch_test_v3.csv");
+                string advisorPath = Path.Combine(dataDir, "anon_advisor_test_v3.csv");
+                string totalAbsencesPath = Path.Combine(dataDir, "anon_tot_abs_test_v3.csv");
 
                 // Parse the csv files
                 var studentsX = CsvImporter.ParseStudents(gradePath);
