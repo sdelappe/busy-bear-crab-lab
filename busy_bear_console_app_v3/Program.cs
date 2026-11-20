@@ -56,16 +56,34 @@ namespace busy_bear_console_app_v3
 {
     internal class Program
     {
-        static void Main(string[] args)
+        // TODO: Count the per-record errors caught in CsvImporter and SqlServerUploader,
+        // so a run with any failed rows exits with a failure code (not just fatal crashes).
+
+        // Wait for Enter only when a person is running the app interactively.
+        static void PauseIfInteractive()
         {
-            PdfSharp.Fonts.GlobalFontSettings.UseWindowsFontsUnderWindows = true;
+            if (!Console.IsInputRedirected && Environment.GetEnvironmentVariable("BUSYBEAR_NO_PAUSE") != "1")
+            {
+                Console.WriteLine("Press Enter to exit...");
+                Console.ReadLine();
+            }
+        }
+        static int Main(string[] args)
+        {
+            if (OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("BUSYBEAR_BUNDLED_FONTS") != "1")
+            {
+                PdfSharp.Fonts.GlobalFontSettings.UseWindowsFontsUnderWindows = true;
+            }
+            else
+            {
+                PdfSharp.Fonts.GlobalFontSettings.FontResolver = new BundledFontResolver();
+            }
             var culture = CultureInfo.GetCultureInfo("en-US");
             CultureInfo.DefaultThreadCurrentCulture = culture;
             CultureInfo.DefaultThreadCurrentUICulture = culture;
             CultureInfo.CurrentCulture = culture;
             CultureInfo.CurrentUICulture = culture;
 
-            PdfSharp.Fonts.GlobalFontSettings.UseWindowsFontsUnderWindows = true;
 
             try
             {
@@ -145,15 +163,16 @@ namespace busy_bear_console_app_v3
                     Console.Beep(1000, 300);
                     Console.Beep(1200, 500);
                 }
-                
-                Console.WriteLine("Press Enter to exit...");
-                Console.ReadLine();
+
+                PauseIfInteractive();
+                return 0;
 
             }
             catch (Exception ex)
             {
                 Console.WriteLine($"Fatal error in main workflow: {ex.Message}");
-                Console.ReadLine();
+                PauseIfInteractive();
+                return 1;
             }
 
 
