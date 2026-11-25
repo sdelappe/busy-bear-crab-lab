@@ -19,6 +19,8 @@
     <PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.14" />
     <PackageReference Include="OxyPlot.ImageSharp" Version="2.2.0" />
     <PackageReference Include="PDFsharp-MigraDoc" Version="6.2.0" />
+    <PackageReference Include="SixLabors.ImageSharp" Version="2.1.13" />
+    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="10.0.15" />
   </ItemGroup>
 
   <ItemGroup>
