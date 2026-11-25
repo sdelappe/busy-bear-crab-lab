@@ -180,70 +180,14 @@ namespace busy_bear_console_app_v3
             //var gradeTest = "Anon Simple Dump Grades.csv";
             //GradeTest.ParseAndPrintStudentInfo(gradeTest);
 
-            //var absencesByDay = Helper.GetDailyAbsencesForStudent(targetStudentId, allAttendance);
+            
             #endregion
 
 
 
 
 
-            // Absences by day for a student
-            //Console.WriteLine($"\nAbsences for Student ID {targetStudentId}:");
-            //foreach ( var entry in absencesByDay.OrderBy(e => e.Key)) 
-            //{
-            //    Console.WriteLine($"{entry.Key:MM/dd/yyy} - {entry.Value} absences");
-            //}
-
-            // Group absences by week ending Friday for a student
-            //var rawGrouped = absencesByDay
-            //    .GroupBy(entry =>
-            //    {
-            //        var date = entry.Key;
-            //        int diff = (int)date.DayOfWeek;
-            //        return date.AddDays(-diff + 5).Date; // Get Friday of that week
-            //    })
-            //    .ToDictionary(g => g.Key, g => g.Sum(x => x.Value));
-
-            //// Determine full range of Fridays
-            //var minDate = absencesByDay.Keys.Min();
-            //var maxDate = absencesByDay.Keys.Max();
-            //int startOffset = (int)DayOfWeek.Friday - (int)minDate.DayOfWeek;
-            //if (startOffset < 0) startOffset += 7;
-            //var firstFriday = minDate.AddDays(startOffset).Date;
-
-            //var allFridays = new List<DateTime>();
-            //for (var d = firstFriday; d <= maxDate; d = d.AddDays(7))
-            //{
-            //    allFridays.Add(d);
-            //}
-
-            //// Fill in missing weeks with 0
-            //var absencesByWeek = allFridays
-            //    .ToDictionary(f => f, f => rawGrouped.ContainsKey(f) ? rawGrouped[f] : 0);
-
-            //// Output
-            //Console.WriteLine($"\nWeekly Absences for Student ID {targetStudentId}:");
-            //foreach (var week in absencesByWeek)
-            //{
-            //    Console.WriteLine($"Week ending {week.Key:MM/dd/yyyy} — {week.Value} absences");
-            //}
-
-            //int totalAbsences = absencesByWeek.Sum(kvp => kvp.Value);
-            //Console.WriteLine($"\nTotal absences: {totalAbsences}");
-            //Console.ReadLine();
-
-            // Derive student list from CSVs (this assumes you merge all into one unique list)
-            //var students = attendanceRecords.Select(a => a.StudentId)
-            //    .Union(gradeRecords.Select(g => g.StudentId))
-            //    .Union(scheduleRecords.Select(s => s.StudentId))
-            //    .Distinct()
-            //    .Select(id => new Student
-            //    {
-            //        StudentId = id,
-            //        FirstName = "FName" + id,
-            //        LastName = "LName" + id,
-            //        GradeLevel = 10
-            //    }).ToList();
+            
         }
     }
 }
