@@ -106,6 +106,7 @@ namespace busy_bear_console_app_v3
                         var plot = new PlotModel
                         {
                             Padding = new OxyThickness(0, 0, 0, 0),
+                            DefaultFont = OperatingSystem.IsWindows() ? "Arial" : "Liberation Sans",
                         };
                         plot.Title = null;
                         plot.TitlePadding = 0;
@@ -124,7 +125,8 @@ namespace busy_bear_console_app_v3
                         {
                             Position = AxisPosition.Bottom,
                             Title = "Week Ending (Friday)",
-                            Angle = -90
+                            Angle = -90,
+                            AxisTitleDistance = 12,
                         };
                         foreach (var date in absencesByWeek.Keys)
                         {
