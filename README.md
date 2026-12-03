@@ -22,7 +22,11 @@ The app was originally a Windows-only .NET Framework 4.7.2 tool. This repository
 | PDF generation | PDFsharp / MigraDoc 6 |
 | Charts | OxyPlot with ImageSharp rendering |
 | Fonts | Liberation Sans (bundled, SIL Open Font License) |
-| Containers | Docker (multi-stage build) |
+| Containers | Docker (multi-stage build), Docker Compose |
+| Database container | SQL Server 2025 Express on Linux |
+| CI/CD | GitHub Actions |
+| Image registry | GitHub Container Registry (GHCR, private) |
+| Deployment network | Tailscale (OIDC workload identity, ACL-restricted) |
 
 ## Configuration
 
@@ -51,14 +55,96 @@ dotnet run
 ## Running with Docker
 
 ```bash
-docker build -t busy-bear .
+docker build -t busy-bear-app .
 docker run --rm \
   -e BUSYBEAR_SQL_CONNECTION="Server=...;Database=...;User ID=...;Password=...;TrustServerCertificate=True" \
   -v "$(pwd)/output:/app/output" \
-  busy-bear
+  busy-bear-app
 ```
 
 The image runs as a non-root user and includes the anonymized test data, so it can run end to end without extra input files. Reports are written to `/app/output`; mount a host folder there to keep them.
+
+## Database
+
+The schema lives in [`db/schema.sql`](db/schema.sql) (tables and foreign keys only, no data), so a fresh database can be built anywhere:
+
+1. Create an empty database (for example `BusyBear`)
+2. Run `db/schema.sql` against it
+3. Create a login for the app with only `db_datareader` and `db_datawriter`, so the app can read and write rows but cannot change the schema or manage accounts
+
+## CI/CD pipeline
+
+Every push to `main` builds, checks, publishes and deploys the app automatically, then runs it as a smoke test. The workflow is [`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml).
+
+```mermaid
+flowchart LR
+    Dev[Push to main] --> Build
+
+    subgraph GH["GitHub Actions (GitHub-hosted runners)"]
+        Build["Build job<br/>restore + dependency audit<br/>Release build<br/>Docker build"]
+        Deploy["Deploy job<br/>join tailnet as tag:ci<br/>SSH as deploy"]
+    end
+
+    Build -- "push :commit-sha, :latest" --> GHCR[(GHCR<br/>private registry)]
+    Build -- "needs: build" --> Deploy
+    Deploy -- "Tailscale, SSH port 22 only" --> Server
+
+    subgraph Server["crablab01 (home lab)"]
+        Script["busy-bear-deploy<br/>forced command"] --> Run["docker compose run app<br/>+ SQL Server container"]
+    end
+
+    GHCR -- "pull image (read-only token)" --> Script
+    Run -- "exit code 0 / non-zero" --> Deploy
+```
+
+### Build job
+
+1. Restore packages with NuGet's security audit; any vulnerability warning (`NU1901`–`NU1904`) fails the build. Advisories reviewed and found unreachable are suppressed in the project file with a documented reason
+2. Build in Release
+3. Build the Docker image and push it to GHCR, tagged with the commit SHA (for traceability and rollbacks) and `latest`
+
+Pull requests run the build and audit but never publish or deploy.
+
+### Deploy job
+
+Runs only on `main`, only after the build succeeds, and one at a time (`concurrency`).
+
+1. **Join the lab network.** The runner joins the Tailscale tailnet as a temporary, ephemeral `tag:ci` device. Authentication uses **OIDC workload identity federation**: GitHub presents a short-lived signed token, and Tailscale accepts it only for this repository's `main` branch. No Tailscale secret is stored anywhere.
+2. **Connect.** SSH to the server as a dedicated `deploy` service account, verifying the server's host key against a pinned value.
+3. **Deploy and smoke test.** The commit SHA is passed as the only input. On the server, a **forced command** runs a root-owned deploy script that validates the tag, pulls that exact image, and runs the app once. The app's exit code becomes the job's result.
+
+### Security design
+
+| Control | What it limits |
+|---|---|
+| Tailscale ACLs | `tag:ci` devices can reach only TCP port 22 on the deploy server; policy tests enforce this on every policy change |
+| OIDC subject pinning | Only workflows from this repo's `main` branch (matched by immutable owner and repo IDs) can join the tailnet |
+| Forced-command SSH key | The pipeline's key can only run the deploy script: no shell, no port forwarding. Other commands are refused |
+| Input validation | The deploy script accepts only `latest` or a 40-character commit SHA |
+| Service account | Deploys run as `deploy`, not a personal account |
+| Least-privilege tokens | The workflow's token can only read code and write packages; the server's registry token can only read packages |
+| Pinned host key | The pipeline refuses to connect if the server's SSH host key doesn't match |
+| Least-privilege database login | The app can read and write rows, but not change the schema or manage logins |
+
+### Secrets
+
+| Name | Purpose |
+|---|---|
+| `TS_OAUTH_CLIENT_ID`, `TS_AUDIENCE` | Identify the Tailscale OIDC trust credential (not secret values, kept out of the workflow file) |
+| `DEPLOY_SSH_KEY` | Private key for the `deploy` account (the only copy; the server keeps only the public half) |
+| `DEPLOY_KNOWN_HOSTS` | The deploy server's public SSH host key |
+
+`GITHUB_TOKEN` is created automatically per run and used to push to GHCR.
+
+## Deployment environment
+
+The app runs on a home lab server ("Crab Lab") with Docker Compose, alongside a SQL Server 2025 Express container:
+
+- The database runs in its own container with its files on a named Docker volume, and is reachable only from the app container (no published ports)
+- The app connects with the least-privilege login above; passwords live in an untracked `.env` file on the server
+- The app runs as a one-off batch job (`docker compose run --rm app`), writes reports to a mounted folder, and returns its exit code to the caller
+
+The Compose file and server setup are documented in the separate Crab Lab infrastructure repository.
 
 ## Modernization highlights
 
@@ -68,13 +154,19 @@ The image runs as a non-root user and includes the anonymized test data, so it c
 - Fixed date parsing (explicit formats, culture-independent) so results are the same on any machine
 - Unattended-friendly: proper exit codes and no keyboard prompt when nothing is attached
 - Dependency audit: vulnerable packages updated; remaining ImageSharp 2.x advisories reviewed and documented as unreachable (see the project file)
+- Charts render the same on Windows and Linux (explicit chart font instead of relying on installed Windows fonts)
+- Runs through the signed `dotnet` host rather than a generated `.exe`, matching how it runs in the container
 
 ## Roadmap
 
 - [x] Port to .NET 10 and run on Linux
 - [x] Dockerfile
-- [ ] SQL Server in a container alongside the app (Docker Compose)
-- [ ] CI/CD pipeline: build, test, dependency audit, image publish and deploy
+- [x] SQL Server in a container alongside the app (Docker Compose)
+- [x] Deployed to the Crab Lab home server
+- [x] CI/CD pipeline: build, dependency audit, image publish, deploy over Tailscale, smoke test
+- [ ] Update workflow actions to their Node.js 24 versions
+- [ ] Run unit tests in the pipeline before publishing the image
+- [ ] Branch protection and a required approval before deploys (GitHub Environments)
 - [ ] Unit tests (starting with CSV date parsing)
 - [ ] Count per-record errors so partial failures exit with a failure code
 - [ ] Make repeated runs safe (no duplicated schedule rows)
