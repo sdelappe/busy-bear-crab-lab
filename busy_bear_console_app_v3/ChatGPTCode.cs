@@ -94,7 +94,7 @@ public static class PdfReportGenerator
 //            image.Width = "14cm";
 //        }
 
-//        var renderer = new PdfDocumentRenderer(true);
+//        var renderer = new PdfDocumentRenderer();
 //        renderer.Document = doc;
 //        renderer.RenderDocument();
 //        renderer.PdfDocument.Save("AllStudentReports.pdf");

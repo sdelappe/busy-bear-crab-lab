@@ -307,7 +307,7 @@ namespace busy_bear_console_app_v3
                 } // end foreach student
             } // end foreach group
 
-            var renderer = new PdfDocumentRenderer(true)
+            var renderer = new PdfDocumentRenderer()
             {
                 Document = document
             };

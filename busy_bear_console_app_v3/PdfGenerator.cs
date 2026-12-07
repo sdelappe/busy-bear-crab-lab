@@ -297,7 +297,7 @@ namespace busy_bear_console_app_v3
                 }
             }
 
-            var renderer = new PdfDocumentRenderer(true)
+            var renderer = new PdfDocumentRenderer()
             {
                 Document = document
             };

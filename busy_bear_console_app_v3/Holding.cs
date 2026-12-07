@@ -170,7 +170,7 @@ namespace busy_bear_console_app_v3
                 }
             }
 
-            var pdfRenderer = new PdfDocumentRenderer(true) { Document = document };
+            var pdfRenderer = new PdfDocumentRenderer() { Document = document };
 
             try
             {
