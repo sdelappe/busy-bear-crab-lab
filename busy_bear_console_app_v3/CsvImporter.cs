@@ -116,11 +116,7 @@ namespace busy_bear_console_app_v3
                             var code = cols[i].Trim();
                             if (string.IsNullOrWhiteSpace(code)) continue;
 
-                            string type = null;
-                            code = code.Trim();
-                            if (Regex.IsMatch(code, @"^(K|L|T|R)|K$")) type = "Tardy";
-                            else if (Regex.IsMatch(code, @"^(1|3|E|Q|O|D|S|X)|K$|L$")) type = "Excused";
-                            else if (Regex.IsMatch(code, @"^(2|U|W|N)|K$|L$")) type = "Unexcused";
+                            string type = AttendanceCodeClassifier.Classify(code);
 
                             if (type != null)
                             {
