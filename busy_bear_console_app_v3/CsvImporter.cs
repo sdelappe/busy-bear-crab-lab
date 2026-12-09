@@ -107,12 +107,7 @@ namespace busy_bear_console_app_v3
                         }
 
                         int studentId = int.Parse(cols[3]);
-                        var date = DateTime.ParseExact(
-                            cols[5].Trim(),
-                            new[] { "M/d/yyyy", "MM/dd/yyyy" },  
-                            CultureInfo.InvariantCulture,
-                            DateTimeStyles.None
-                            );
+                        var date = CsvDateParser.Parse(cols[5]);
                         var day = cols[6];
 
                         for (int i = 7; i <= 13; i++) // Periods -01- to -07-
@@ -171,12 +166,7 @@ namespace busy_bear_console_app_v3
                         int studentId = int.Parse(fields[3]);
                         var course = fields[4];
                         var grade = fields[5];
-                        var date = DateTime.ParseExact(
-                            fields[6].Trim(),
-                            new[] { "M/d/yyyy", "MM/dd/yyyy" },
-                            CultureInfo.InvariantCulture,
-                            DateTimeStyles.None
-                        );
+                        var date = CsvDateParser.Parse(fields[6]);
 
                         records.Add(new GradeRecord
                         {
