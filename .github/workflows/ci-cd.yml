@@ -11,7 +11,7 @@ permissions:
   packages: write
 
 env:
-  PROJECT: busy_bear_console_app_v3/busy_bear_console_app_v3.csproj
+  SOLUTION: busy_bear_console_app_v3.sln
   IMAGE: ghcr.io/${{ github.repository }}
 
 jobs:
@@ -30,13 +30,16 @@ jobs:
 
       - name: Restore and audit dependencies
         run: >
-          dotnet restore ${{ env.PROJECT }}
+          dotnet restore ${{ env.SOLUTION }}
           -p:NuGetAudit=true
           -p:NuGetAuditMode=all
           -p:WarningsAsErrors=NU1901%3BNU1902%3BNU1903%3BNU1904
 
       - name: Build (Release)
-        run: dotnet build ${{ env.PROJECT }} -c Release --no-restore
+        run: dotnet build ${{ env.SOLUTION }} -c Release --no-restore
+
+      - name: Run unit tests
+        run: dotnet test ${{ env.SOLUTION }} -c Release --no-build
 
       - name: Log in to GitHub Container Registry
         if: github.event_name != 'pull_request'

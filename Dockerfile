@@ -3,6 +3,7 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /src
 
 # Restore packages first so Docker can cache this step
+COPY Directory.Build.props ./
 COPY busy_bear_console_app_v3/busy_bear_console_app_v3.csproj busy_bear_console_app_v3/
 RUN dotnet restore busy_bear_console_app_v3/busy_bear_console_app_v3.csproj
 
