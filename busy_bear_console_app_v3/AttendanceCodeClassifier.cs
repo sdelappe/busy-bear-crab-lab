@@ -14,7 +14,7 @@ namespace busy_bear_console_app_v3
             ["X"] = "Excused",    // Expulsion
             ["O"] = "Excused",    // Other absence, school related (counted as excused, decided 2026-12-09)
             ["U"] = "Unexcused",  // Absent unexcused
-            ["W"] = "Unexcused",  // Teacher entered absence
+            ["W"] = "Excused",  // Teacher entered absence
             ["L"] = "Tardy",      // Teacher entered tardy
             ["R"] = "Tardy",      // Tardy excused
             ["T"] = "Tardy",      // Tardy unexcused
