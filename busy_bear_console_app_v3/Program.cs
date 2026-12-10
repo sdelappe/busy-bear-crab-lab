@@ -105,14 +105,31 @@ namespace busy_bear_console_app_v3
                 string advisorPath = Path.Combine(dataDir, "anon_advisor_test_v3.csv");
                 string totalAbsencesPath = Path.Combine(dataDir, "anon_tot_abs_test_v3.csv");
 
-                // Parse the csv files
-                var studentsX = CsvImporter.ParseStudents(gradePath);
-                var attendanceRecords = CsvImporter.ParseAttendanceCsv(attendancePath);
-                var gradeRecords = CsvImporter.ParseGradeCsv(gradePath);
-                var scheduleRecords = CsvImporter.ParseScheduleCsv(schedulePath);
-                var advisors = CsvImporter.LoadAdvisorMap(advisorPath);
+                var errors = new ErrorLog();
 
-                var studentTotalAbsences = CsvImporter.ParseTotalAbsences(totalAbsencesPath);
+                // Parse the csv files
+                var studentsX = CsvImporter.ParseStudents(gradePath, errors);
+                var attendanceRecords = CsvImporter.ParseAttendanceCsv(attendancePath, errors);
+                var gradeRecords = CsvImporter.ParseGradeCsv(gradePath, errors);
+                var scheduleRecords = CsvImporter.ParseScheduleCsv(schedulePath, errors);
+                var advisors = CsvImporter.LoadAdvisorMap(advisorPath, errors);
+
+                var studentTotalAbsences = CsvImporter.ParseTotalAbsences(totalAbsencesPath, errors);
+
+
+                // THIS CODE IS WHAT WAS USED SUCCESSFULLY FOR MANY MONTHS/YEARS
+                // *************************************************************
+
+                //var studentsX = CsvImporter.ParseStudents(gradePath);
+                //var attendanceRecords = CsvImporter.ParseAttendanceCsv(attendancePath);
+                //var gradeRecords = CsvImporter.ParseGradeCsv(gradePath);
+                //var scheduleRecords = CsvImporter.ParseScheduleCsv(schedulePath);
+                //var advisors = CsvImporter.LoadAdvisorMap(advisorPath);
+
+                //var studentTotalAbsences = CsvImporter.ParseTotalAbsences(totalAbsencesPath);
+
+                // *************************************************************
+                // END OF LEGACY CODE
 
                 foreach (var s in studentsX)
                 {
