@@ -8,7 +8,7 @@ The app was originally a Windows-only .NET Framework 4.7.2 tool. This repository
 
 ## What it does
 
-1. Reads CSV exports for attendance, grades, schedules, advisors and total absences
+1. Reads CSV exports for attendance, grades, schedules, advisors and total absences, and classifies each attendance code as Excused, Unexcused or Tardy
 2. Uploads the records to SQL Server
 3. Loads the combined data back from the database
 4. Generates a PDF report with per-student attendance charts
@@ -24,7 +24,8 @@ The app was originally a Windows-only .NET Framework 4.7.2 tool. This repository
 | Fonts | Liberation Sans (bundled, SIL Open Font License) |
 | Containers | Docker (multi-stage build), Docker Compose |
 | Database container | SQL Server 2025 Express on Linux |
-| CI/CD | GitHub Actions |
+| Testing | xUnit, run in the pipeline as a gate before the image is built |
+| CI/CD | GitHub Actions, with Dependabot keeping the workflow's actions up to date |
 | Image registry | GitHub Container Registry (GHCR, private) |
 | Deployment network | Tailscale (OIDC workload identity, ACL-restricted) |
 
@@ -52,6 +53,12 @@ cd busy_bear_console_app_v3
 dotnet run
 ```
 
+To run the unit tests (no database needed), from the repository root:
+
+```powershell
+dotnet test
+```
+
 ## Running with Docker
 
 ```bash
@@ -72,16 +79,49 @@ The schema lives in [`db/schema.sql`](db/schema.sql) (tables and foreign keys on
 2. Run `db/schema.sql` against it
 3. Create a login for the app with only `db_datareader` and `db_datawriter`, so the app can read and write rows but cannot change the schema or manage accounts
 
+## Attendance codes
+
+Each attendance cell in the export has the form `[TYPE]-[REASON]`, for example `T-UX`. The type decides how the period is counted; the reason must be on the school's reason list or blank (`T` or `T-`). Values with any other type or reason come from other schools and are ignored.
+
+| Type | Meaning | Counted as |
+|---|---|---|
+| `E` | Absent excused | Excused |
+| `S` | Suspension | Excused |
+| `X` | Expulsion | Excused |
+| `O` | Other absence, school related | Excused |
+| `U` | Absent unexcused | Unexcused |
+| `W` | Teacher entered absence | Unexcused |
+| `L` | Teacher entered tardy | Tardy |
+| `R` | Tardy excused | Tardy |
+| `T` | Tardy unexcused | Tardy |
+
+The rules and the full reason list live in [`AttendanceCodeClassifier.cs`](busy_bear_console_app_v3/AttendanceCodeClassifier.cs). Only periods 1–7 are read; the export's period 8 and 9 columns are ignored on purpose.
+
+## Tests
+
+The `busy_bear_console_app_v3.Tests` project uses xUnit. Tests cover the logic most likely to break silently:
+
+| Area | What the tests check |
+|---|---|
+| `CsvDateParser` | Single- and double-digit dates, leap days, surrounding spaces, rejection of invalid dates and other formats, and a regression test for a past bug where the month was read as minutes |
+| `AttendanceCodeClassifier` | Every attendance type, blank reasons, codes from other schools and malformed values being ignored, and a regression test for unexcused reasons ending in "L" once being counted as excused |
+
+How the attendance rules were changed safely: the original regular-expression rules were first pinned down with characterization tests that recorded what they did. The correct rules were then written as tests, confirmed failing against the old code, and made to pass by the rewrite. Only the intended behavior changed.
+
+Tests run on every push and pull request (see below). A failing test stops the pipeline before an image is published, so it can't reach the server.
+
+On Windows, Smart App Control can block freshly built, unsigned test assemblies (`0x800711C7`, "An Application Control policy has blocked this file"). It has no per-app exceptions; either turn it off on the development machine or run the tests in a Linux container or WSL.
+
 ## CI/CD pipeline
 
-Every push to `main` builds, checks, publishes and deploys the app automatically, then runs it as a smoke test. The workflow is [`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml).
+Every push to `main` builds, tests, checks, publishes and deploys the app automatically, then runs it as a smoke test. The workflow is [`.github/workflows/ci-cd.yml`](.github/workflows/ci-cd.yml).
 
 ```mermaid
 flowchart LR
     Dev[Push to main] --> Build
 
     subgraph GH["GitHub Actions (GitHub-hosted runners)"]
-        Build["Build job<br/>restore + dependency audit<br/>Release build<br/>Docker build"]
+        Build["Build job<br/>restore + dependency audit<br/>Release build<br/>unit tests<br/>Docker build"]
         Deploy["Deploy job<br/>join tailnet as tag:ci<br/>SSH as deploy"]
     end
 
@@ -99,11 +139,12 @@ flowchart LR
 
 ### Build job
 
-1. Restore packages with NuGet's security audit; any vulnerability warning (`NU1901`–`NU1904`) fails the build. Advisories reviewed and found unreachable are suppressed in the project file with a documented reason
+1. Restore packages for the whole solution (app and tests) with NuGet's security audit; any vulnerability warning (`NU1901`–`NU1904`) fails the build. Advisories reviewed and found unreachable are suppressed in [`Directory.Build.props`](Directory.Build.props), shared by both projects, with a documented reason
 2. Build in Release
-3. Build the Docker image and push it to GHCR, tagged with the commit SHA (for traceability and rollbacks) and `latest`
+3. Run the unit tests against that Release build. Any failure stops the job here, so nothing is published or deployed
+4. Build the Docker image and push it to GHCR, tagged with the commit SHA (for traceability and rollbacks) and `latest`
 
-Pull requests run the build and audit but never publish or deploy.
+Pull requests run the build, audit, tests and Docker build, but never publish or deploy, so a pull request shows whether a change is safe before it's merged.
 
 ### Deploy job
 
@@ -136,6 +177,10 @@ Runs only on `main`, only after the build succeeds, and one at a time (`concurre
 
 `GITHUB_TOKEN` is created automatically per run and used to push to GHCR.
 
+### Keeping the pipeline current
+
+Dependabot ([`.github/dependabot.yml`](.github/dependabot.yml)) checks the workflow's actions weekly and opens a pull request for each new major version. Each update runs through the build and tests before it's merged, and the release notes are reviewed for breaking changes. NuGet packages aren't covered yet, because Dependabot would keep proposing ImageSharp 4.x, which requires a paid license.
+
 ## Deployment environment
 
 The app runs on a home lab server ("Crab Lab") with Docker Compose, alongside a SQL Server 2025 Express container:
@@ -151,9 +196,10 @@ The Compose file and server setup are documented in the separate Crab Lab infras
 - Ported from .NET Framework 4.7.2 to .NET 10 (SDK-style project, `Microsoft.Data.SqlClient`)
 - Removed hard-coded secrets: the connection string moved to an environment variable
 - Removed Windows-only assumptions: configurable input/output folders, bundled fonts with a custom PDFsharp font resolver, Windows-only calls guarded
-- Fixed date parsing (explicit formats, culture-independent) so results are the same on any machine
+- Fixed date parsing (explicit formats, culture-independent) so results are the same on any machine, and moved it into one tested helper
+- Replaced hard-to-read regular-expression attendance rules with an explicit type table and reason list, fixing unexcused absences that were counted as excused
 - Unattended-friendly: proper exit codes and no keyboard prompt when nothing is attached
-- Dependency audit: vulnerable packages updated; remaining ImageSharp 2.x advisories reviewed and documented as unreachable (see the project file)
+- Dependency audit: vulnerable packages updated; remaining ImageSharp 2.x advisories reviewed and documented as unreachable (see `Directory.Build.props`)
 - Charts render the same on Windows and Linux (explicit chart font instead of relying on installed Windows fonts)
 - Runs through the signed `dotnet` host rather than a generated `.exe`, matching how it runs in the container
 
@@ -164,10 +210,11 @@ The Compose file and server setup are documented in the separate Crab Lab infras
 - [x] SQL Server in a container alongside the app (Docker Compose)
 - [x] Deployed to the Crab Lab home server
 - [x] CI/CD pipeline: build, dependency audit, image publish, deploy over Tailscale, smoke test
-- [ ] Update workflow actions to their Node.js 24 versions
-- [ ] Run unit tests in the pipeline before publishing the image
-- [ ] Branch protection and a required approval before deploys (GitHub Environments)
-- [ ] Unit tests (starting with CSV date parsing)
+- [x] Update workflow actions to their Node.js 24 versions, with Dependabot for future updates
+- [x] Unit tests for date parsing and attendance code classification
+- [x] Run unit tests in the pipeline before publishing the image
 - [ ] Count per-record errors so partial failures exit with a failure code
 - [ ] Make repeated runs safe (no duplicated schedule rows)
+- [ ] Branch protection and a required approval before deploys (GitHub Environments)
+- [ ] Scan the image for vulnerabilities before publishing it
 - [ ] Consolidate the PDF generator classes
