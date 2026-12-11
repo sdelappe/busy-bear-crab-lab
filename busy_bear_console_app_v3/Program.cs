@@ -117,7 +117,7 @@ namespace busy_bear_console_app_v3
                 var studentTotalAbsences = CsvImporter.ParseTotalAbsences(totalAbsencesPath, errors);
 
 
-                // THIS CODE IS WHAT WAS USED SUCCESSFULLY FOR MANY MONTHS/YEARS
+                // THIS CODE IS WHAT WAS USED SUCCESSFULLY FOR MANY MONTHS/YEARS - major change was made to CsvImporter class 12/10/26
                 // *************************************************************
 
                 //var studentsX = CsvImporter.ParseStudents(gradePath);
@@ -141,13 +141,27 @@ namespace busy_bear_console_app_v3
                 }
 
                 // Upload to SQL Server
-                SqlServerUploader.UploadStudents(connectionString, studentsX);
-                SqlServerUploader.UploadAttendance(connectionString, attendanceRecords);
-                SqlServerUploader.UploadGrades(connectionString, gradeRecords);
-                SqlServerUploader.UploadSchedules(connectionString, scheduleRecords);
+                SqlServerUploader.UploadStudents(connectionString, studentsX, errors);
+                SqlServerUploader.UploadAttendance(connectionString, attendanceRecords, errors);
+                SqlServerUploader.UploadGrades(connectionString, gradeRecords, errors);
+                SqlServerUploader.UploadSchedules(connectionString, scheduleRecords, errors);
+
+                // Update each student's total absences (matched by name)
+                SqlServerUploader.UpdateStudentAbsences(connectionString, studentTotalAbsences, errors);
+
+                // THIS CODE IS WHAT WAS USED SUCCESSFULLY FOR MANY MONTHS/YEARS - major change was made to SqlServerUploader class 12/10/26
+                // *************************************************************
+
+                //SqlServerUploader.UploadStudents(connectionString, studentsX);
+                //SqlServerUploader.UploadAttendance(connectionString, attendanceRecords);
+                //SqlServerUploader.UploadGrades(connectionString, gradeRecords);
+                //SqlServerUploader.UploadSchedules(connectionString, scheduleRecords);
 
                 // Randomly update their total absences
-                SqlServerUploader.UpdateStudentAbsences(connectionString, studentTotalAbsences);
+                //SqlServerUploader.UpdateStudentAbsences(connectionString, studentTotalAbsences);
+
+                // *************************************************************
+                // END OF LEGACY CODE
 
                 // Load updated data back from SQL Server
                 var allStudents = SqlServerUploader.LoadStudents(connectionString);
