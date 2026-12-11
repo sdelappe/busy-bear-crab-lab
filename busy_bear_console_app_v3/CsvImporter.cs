@@ -1,264 +1,252 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.IO;
-using System.Linq;
-using System.Text;
-using System.Text.RegularExpressions;
-using System.Threading.Tasks;
-//using Microsoft.VisualBasic.FileIO;
 using System.Globalization;
-using OxyPlot.Series;
-using System.Data.SqlClient;
+using System.IO;
 
 namespace busy_bear_console_app_v3
 {
+    // Parses the CSV exports. Every parser follows the same rules:
+    //   - Line numbers match a spreadsheet: the header is line 1, the first data row is line 2.
+    //   - Blank lines are skipped.
+    //   - A bad line is logged to the ErrorLog with its line number, then skipped; parsing continues.
+    //   - A file that can't be read is logged as an error and treated as empty.
+    // Each parser has a file version (used by the app) and a FromLines version (used by the tests).
     internal class CsvImporter
     {
-        public static Dictionary<int, AdvisorInfo> LoadAdvisorMap(string filePath)
-        {
-            
-            var advisorMap = new Dictionary<int, AdvisorInfo>();
+        // ---------- Shared helpers ----------
 
+        private static string[] ReadAllLinesOrLog(string filePath, string fileLabel, ErrorLog errors)
+        {
             try
             {
-                var lines = File.ReadAllLines(filePath).Skip(1);
-                int lineNumber = 2;
-
-                foreach (var line in lines)
-                {
-                    try
-                    {
-                        var fields = line.Split(',');
-                        int studentId = int.Parse(fields[3]);
-                        var advisorId = int.Parse(fields[4]);
-                        var advisorName = fields[5];
-
-                        advisorMap[studentId] = new AdvisorInfo(advisorId, advisorName); // last one wins if duplicates
-
-                    }
-                    catch (Exception)
-                    {
-
-                        throw;
-                    }
-                }
+                return File.ReadAllLines(filePath);
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"Error parsing advisor CSV: {ex.Message}");
+                errors.Add($"{fileLabel}: could not read file: {ex.Message}");
+                return Array.Empty<string>();
             }
+        }
+
+        // Calls parseLine for every data line. If parseLine throws, the error is logged
+        // with the line number and the next line is processed.
+        private static void ForEachDataLine(
+            IEnumerable<string> lines, string fileLabel, ErrorLog errors, Action<string> parseLine)
+        {
+            int lineNumber = 0;
+            foreach (var line in lines)
+            {
+                lineNumber++;
+                if (lineNumber == 1) continue;                  // header
+                if (string.IsNullOrWhiteSpace(line)) continue;  // blank line
+
+                try
+                {
+                    parseLine(line);
+                }
+                catch (Exception ex)
+                {
+                    errors.Add($"{fileLabel} line {lineNumber}: {ex.Message}");
+                }
+            }
+        }
+
+        private static string[] SplitColumns(string line, int minimumColumns)
+        {
+            var cols = line.Split(',');
+            if (cols.Length < minimumColumns)
+            {
+                throw new FormatException(
+                    $"expected at least {minimumColumns} columns but found {cols.Length}");
+            }
+            return cols;
+        }
+
+        // ---------- Advisors ----------
+
+        public static Dictionary<int, AdvisorInfo> LoadAdvisorMap(string filePath, ErrorLog errors)
+            => LoadAdvisorMapFromLines(ReadAllLinesOrLog(filePath, "Advisors", errors), errors);
+
+        public static Dictionary<int, AdvisorInfo> LoadAdvisorMapFromLines(IEnumerable<string> lines, ErrorLog errors)
+        {
+            var advisorMap = new Dictionary<int, AdvisorInfo>();
+
+            ForEachDataLine(lines, "Advisors", errors, line =>
+            {
+                var cols = SplitColumns(line, 6);
+                int studentId = int.Parse(cols[3]);
+                int advisorId = int.Parse(cols[4]);
+                advisorMap[studentId] = new AdvisorInfo(advisorId, cols[5]); // last one wins if duplicates
+            });
+
             return advisorMap;
         }
 
-        public static List<Student> ParseStudents(string filePath)
-        {
-            try
-            {
-                var lines = File.ReadAllLines(filePath).Skip(1);
-                var students = new List<Student>();
-                var seen = new HashSet<int>();
+        // ---------- Students (read from the grades file) ----------
 
-                foreach (var line in lines)
-                {
-                    var cols = line.Split(',');
-                    var id = int.Parse(cols[3]);
-                    if (!seen.Contains(id))
-                    {
-                        seen.Add(id);
-                        students.Add(new Student
-                        {
-                            FirstName = cols[0],
-                            LastName = cols[1],
-                            GradeLevel = int.Parse(cols[2]),
-                            StudentId = id
-                        });
-                    }
-                }
-                return students;
-            }
-            catch (Exception ex)
+        public static List<Student> ParseStudents(string filePath, ErrorLog errors)
+            => ParseStudentsFromLines(ReadAllLinesOrLog(filePath, "Students (grades file)", errors), errors);
+
+        public static List<Student> ParseStudentsFromLines(IEnumerable<string> lines, ErrorLog errors)
+        {
+            var students = new List<Student>();
+            var seen = new HashSet<int>();
+
+            ForEachDataLine(lines, "Students (grades file)", errors, line =>
             {
-                Console.WriteLine($"Error parsing students: {ex.Message}");
-                return new List<Student>();
-            }
+                var cols = SplitColumns(line, 4);
+                int id = int.Parse(cols[3]);
+                int gradeLevel = int.Parse(cols[2]);
+
+                if (!seen.Add(id)) return;  // already have this student
+
+                students.Add(new Student
+                {
+                    FirstName = cols[0],
+                    LastName = cols[1],
+                    GradeLevel = gradeLevel,
+                    StudentId = id
+                });
+            });
+
+            return students;
         }
 
-        public static List<AttendanceRecord> ParseAttendanceCsv(string filePath)
+        // ---------- Attendance ----------
+
+        public static List<AttendanceRecord> ParseAttendanceCsv(string filePath, ErrorLog errors)
+            => ParseAttendanceFromLines(ReadAllLinesOrLog(filePath, "Attendance", errors), errors);
+
+        public static List<AttendanceRecord> ParseAttendanceFromLines(IEnumerable<string> lines, ErrorLog errors)
         {
             var records = new List<AttendanceRecord>();
-            try
-            {
-                var lines = File.ReadAllLines(filePath).Skip(1);
-                int lineNumber = 2; // skips the header
 
-                foreach (var line in lines)
+            ForEachDataLine(lines, "Attendance", errors, line =>
+            {
+                var cols = SplitColumns(line, 14);
+
+                // A missing StudentId or Date is a mistake in the source data.
+                if (string.IsNullOrWhiteSpace(cols[3]) || string.IsNullOrWhiteSpace(cols[5]))
                 {
-                    try
-                    {
-                        var cols = line.Split(',');
-
-                        // Skip if studentId or date are missing
-                        if (string.IsNullOrWhiteSpace(cols[3]) || string.IsNullOrWhiteSpace(cols[5]))
-                        {
-                            var name = $"{cols[0]} {cols[1]}";
-                            Console.WriteLine($"Skipping {name} on line {lineNumber} due to missing StudentId or Date.");
-                            lineNumber++;
-                            continue;
-                        }
-
-                        int studentId = int.Parse(cols[3]);
-                        var date = CsvDateParser.Parse(cols[5]);
-                        var day = cols[6];
-
-                        for (int i = 7; i <= 13; i++) // Periods -01- to -07-
-                        {
-                            var period = $"-{(i - 6).ToString("D2")}-";
-                            var code = cols[i].Trim();
-                            if (string.IsNullOrWhiteSpace(code)) continue;
-
-                            string type = AttendanceCodeClassifier.Classify(code);
-
-                            if (type != null)
-                            {
-                                records.Add(new AttendanceRecord
-                                {
-                                    StudentId = studentId,
-                                    Date = date,
-                                    Day = day,
-                                    Period = period,
-                                    Code = code,
-                                    Type = type
-                                });
-                            }
-                        }
-                    } 
-                    catch (Exception lineEx)
-                    {
-                        Console.WriteLine($"Error parsing line {lineNumber}: {line}");
-                        Console.WriteLine($"    Reason: {lineEx.Message}");
-                    }
+                    throw new FormatException("missing StudentId or Date");
                 }
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Error parsing attendance CSV: {ex.Message}");
-            }
+
+                int studentId = int.Parse(cols[3]);
+                var date = CsvDateParser.Parse(cols[5]);
+                var day = cols[6];
+
+                // Only periods 1-7 count. The export also has -08- and -09- columns; they're ignored on purpose.
+                for (int i = 7; i <= 13; i++)
+                {
+                    var code = cols[i].Trim();
+                    if (string.IsNullOrWhiteSpace(code)) continue;
+
+                    string type = AttendanceCodeClassifier.Classify(code);
+                    if (type == null) continue;  // code from another school
+
+                    records.Add(new AttendanceRecord
+                    {
+                        StudentId = studentId,
+                        Date = date,
+                        Day = day,
+                        Period = $"-{(i - 6):D2}-",
+                        Code = code,
+                        Type = type
+                    });
+                }
+            });
+
             return records;
         }
 
-        public static List<GradeRecord> ParseGradeCsv(string filePath)
+        // ---------- Grades ----------
+
+        public static List<GradeRecord> ParseGradeCsv(string filePath, ErrorLog errors)
+            => ParseGradesFromLines(ReadAllLinesOrLog(filePath, "Grades", errors), errors);
+
+        public static List<GradeRecord> ParseGradesFromLines(IEnumerable<string> lines, ErrorLog errors)
         {
             var records = new List<GradeRecord>();
-            try
-            {
-                var lines = File.ReadAllLines(filePath).Skip(1);
-                int lineNumber = 2;
 
-                foreach (var line in lines)
+            ForEachDataLine(lines, "Grades", errors, line =>
+            {
+                var cols = SplitColumns(line, 7);
+
+                records.Add(new GradeRecord
                 {
-                    try
-                    {
-                        var fields = line.Split(',');
-                        int studentId = int.Parse(fields[3]);
-                        var course = fields[4];
-                        var grade = fields[5];
-                        var date = CsvDateParser.Parse(fields[6]);
+                    StudentId = int.Parse(cols[3]),
+                    Course = cols[4],
+                    Grade = cols[5],
+                    Date = CsvDateParser.Parse(cols[6])
+                });
+            });
 
-                        records.Add(new GradeRecord
-                        {
-                            StudentId = studentId,
-                            Course = course,
-                            Grade = grade,
-                            Date = date
-                        });
-                    }
-                    catch (Exception lineEx) 
-                    {
-                        Console.WriteLine($"Error parsing grades line {lineNumber}: {line}");
-                        Console.WriteLine($"    Reason: {lineEx.Message}");
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Error parsing grade CSV: {ex.Message}");
-            }
             return records;
         }
 
-        public static List<ScheduleRecord> ParseScheduleCsv(string filePath)
+        // ---------- Schedules ----------
+
+        public static List<ScheduleRecord> ParseScheduleCsv(string filePath, ErrorLog errors)
+            => ParseSchedulesFromLines(ReadAllLinesOrLog(filePath, "Schedules", errors), errors);
+
+        public static List<ScheduleRecord> ParseSchedulesFromLines(IEnumerable<string> lines, ErrorLog errors)
         {
             var records = new List<ScheduleRecord>();
-            try
-            {
-                var lines = File.ReadAllLines(filePath).Skip(1);
-                int lineNumber = 2;
 
-                foreach (var line in lines)
+            ForEachDataLine(lines, "Schedules", errors, line =>
+            {
+                var cols = SplitColumns(line, 8);
+
+                records.Add(new ScheduleRecord
                 {
-                    try
-                    {
-                        var fields = line.Split(',');
-                        int studentId = int.Parse(fields[3]);
-                        var period = fields[4];
-                        var description = fields[5];
-                        var term = fields[7];
+                    StudentId = int.Parse(cols[3]),
+                    Period = cols[4],
+                    Description = cols[5],
+                    Term = cols[7]
+                });
+            });
 
-                        records.Add(new ScheduleRecord
-                        {
-                            StudentId = studentId,
-                            Period = period,
-                            Description = description,
-                            Term = term
-                        });
-                    }
-                    catch (Exception lineEx) 
-                    {
-                        Console.WriteLine($"Error parsing schedule line {lineNumber}: {line}");
-                        Console.WriteLine($"    Reason: {lineEx.Message}");
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"Error parsing schedule CSV: {ex.Message}");
-            }
             return records;
         }
 
+        // ---------- Total absences ----------
+        // This file has no student IDs, only names in the form "Last, First" (in quotes),
+        // followed by the number of days absent. It should eventually be refactored elsewhere.
 
-        // This is a silly method that is used to update the students' total absences based on the csv file that does not contain their student ID
-        // It should be refactored to elsewhere in this project
+        public static List<StudentTotalAbsences> ParseTotalAbsences(string filePath, ErrorLog errors)
+            => ParseTotalAbsencesFromLines(ReadAllLinesOrLog(filePath, "Total absences", errors), errors);
 
-        public static List<StudentTotalAbsences> ParseTotalAbsences(string filePath)
+        public static List<StudentTotalAbsences> ParseTotalAbsencesFromLines(IEnumerable<string> lines, ErrorLog errors)
         {
             var rows = new List<StudentTotalAbsences>();
-            var lines = File.ReadAllLines(filePath);
 
-            foreach (var line in lines.Skip(1))
+            ForEachDataLine(lines, "Total absences", errors, line =>
             {
-                if (string.IsNullOrWhiteSpace(line)) continue;
-
                 int firstQuote = line.IndexOf('"');
-                int secondQuote = line.IndexOf('"', firstQuote + 1);
+                int secondQuote = firstQuote < 0 ? -1 : line.IndexOf('"', firstQuote + 1);
+                if (secondQuote < 0)
+                {
+                    throw new FormatException("expected the name in quotes, like \"Last, First\"");
+                }
 
-                if (firstQuote < 0 || secondQuote <= firstQuote)
-                    continue;
-
-                // Extract full name inside quotes
                 string fullName = line.Substring(firstQuote + 1, secondQuote - firstQuote - 1).Trim();
 
-                // Extract number after the quoted section
                 string absencePart = line.Substring(secondQuote + 1).Trim();
                 if (absencePart.StartsWith(","))
+                {
                     absencePart = absencePart.Substring(1).Trim();
+                }
 
-                if (!decimal.TryParse(absencePart, out decimal totalAbsences))
-                    continue;
+                if (!decimal.TryParse(absencePart, NumberStyles.Number, CultureInfo.InvariantCulture, out decimal totalAbsences))
+                {
+                    throw new FormatException($"days absent '{absencePart}' is not a number");
+                }
 
                 var nameParts = fullName.Split(',');
                 if (nameParts.Length != 2)
-                    continue;
+                {
+                    throw new FormatException("expected the name as \"Last, First\"");
+                }
 
                 rows.Add(new StudentTotalAbsences
                 {
@@ -266,11 +254,9 @@ namespace busy_bear_console_app_v3
                     FirstName = nameParts[1].Trim(),
                     TotalAbsences = totalAbsences
                 });
-            }
+            });
 
             return rows;
         }
-
-        
     }
 }
