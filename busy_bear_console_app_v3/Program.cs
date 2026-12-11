@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Data.SqlClient;
 using System.IO;
 using MigraDoc.DocumentObjectModel;
 using MigraDoc.Rendering;
@@ -47,6 +46,9 @@ using System.Globalization;
 // Only the Excused and Unexcused absence types should be selected, not the tardies or the Other types. This will vary by school
 // Run the report, convert to excel, then get rid of all columns except for the name and days absent
 
+// Notes 12/10/2026
+// Removed legacy code and replaced it with cleaner versions. Added logging and better error handling.
+
 
 
 // FIRST DAY OF SCHOOL: September 2, 2025
@@ -56,9 +58,6 @@ namespace busy_bear_console_app_v3
 {
     internal class Program
     {
-        // TODO: Count the per-record errors caught in CsvImporter and SqlServerUploader,
-        // so a run with any failed rows exits with a failure code (not just fatal crashes).
-
         // Wait for Enter only when a person is running the app interactively.
         static void PauseIfInteractive()
         {
@@ -68,6 +67,9 @@ namespace busy_bear_console_app_v3
                 Console.ReadLine();
             }
         }
+
+        // Any failed record makes the run report failure.
+        internal static int ExitCodeFor(ErrorLog errors) => errors.HasErrors ? 1 : 0;
         static int Main(string[] args)
         {
             if (OperatingSystem.IsWindows() && Environment.GetEnvironmentVariable("BUSYBEAR_BUNDLED_FONTS") != "1")
@@ -116,21 +118,6 @@ namespace busy_bear_console_app_v3
 
                 var studentTotalAbsences = CsvImporter.ParseTotalAbsences(totalAbsencesPath, errors);
 
-
-                // THIS CODE IS WHAT WAS USED SUCCESSFULLY FOR MANY MONTHS/YEARS - major change was made to CsvImporter class 12/10/26
-                // *************************************************************
-
-                //var studentsX = CsvImporter.ParseStudents(gradePath);
-                //var attendanceRecords = CsvImporter.ParseAttendanceCsv(attendancePath);
-                //var gradeRecords = CsvImporter.ParseGradeCsv(gradePath);
-                //var scheduleRecords = CsvImporter.ParseScheduleCsv(schedulePath);
-                //var advisors = CsvImporter.LoadAdvisorMap(advisorPath);
-
-                //var studentTotalAbsences = CsvImporter.ParseTotalAbsences(totalAbsencesPath);
-
-                // *************************************************************
-                // END OF LEGACY CODE
-
                 foreach (var s in studentsX)
                 {
                     if (advisors.TryGetValue(s.StudentId, out var info))
@@ -148,20 +135,6 @@ namespace busy_bear_console_app_v3
 
                 // Update each student's total absences (matched by name)
                 SqlServerUploader.UpdateStudentAbsences(connectionString, studentTotalAbsences, errors);
-
-                // THIS CODE IS WHAT WAS USED SUCCESSFULLY FOR MANY MONTHS/YEARS - major change was made to SqlServerUploader class 12/10/26
-                // *************************************************************
-
-                //SqlServerUploader.UploadStudents(connectionString, studentsX);
-                //SqlServerUploader.UploadAttendance(connectionString, attendanceRecords);
-                //SqlServerUploader.UploadGrades(connectionString, gradeRecords);
-                //SqlServerUploader.UploadSchedules(connectionString, scheduleRecords);
-
-                // Randomly update their total absences
-                //SqlServerUploader.UpdateStudentAbsences(connectionString, studentTotalAbsences);
-
-                // *************************************************************
-                // END OF LEGACY CODE
 
                 // Load updated data back from SQL Server
                 var allStudents = SqlServerUploader.LoadStudents(connectionString);
@@ -186,17 +159,31 @@ namespace busy_bear_console_app_v3
                 //PdfGenerator.GenerateReports(allStudents, allGrades, allAttendance, allSchedules, reportsFolder);
                 PdfGenTesting.GenerateReports(allStudents, allGrades, allAttendance, allSchedules, reportsFolder);
 
-                Console.WriteLine("Data import completed successfully.");
-
-                if (OperatingSystem.IsWindows())
+                // Summary. Reports are generated from the good data either way,
+                // but any failed record makes the run exit with 1.
+                if (errors.HasErrors)
                 {
-                    Console.Beep(800, 300);
-                    Console.Beep(1000, 300);
-                    Console.Beep(1200, 500);
+                    Console.WriteLine();
+                    Console.WriteLine($"Completed with {errors.Count} error(s):");
+                    foreach (var message in errors.Errors)
+                    {
+                        Console.WriteLine($"  - {message}");
+                    }
+                }
+                else
+                {
+                    Console.WriteLine("Data import completed successfully.");
+
+                    if (OperatingSystem.IsWindows())
+                    {
+                        Console.Beep(800, 300);
+                        Console.Beep(1000, 300);
+                        Console.Beep(1200, 500);
+                    }
                 }
 
                 PauseIfInteractive();
-                return 0;
+                return ExitCodeFor(errors);
 
             }
             catch (Exception ex)
