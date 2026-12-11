@@ -169,6 +169,13 @@ namespace busy_bear_console_app_v3
                     {
                         Console.WriteLine($"  - {message}");
                     }
+
+                    if (OperatingSystem.IsWindows())
+                    {
+                        Console.Beep(1200, 300);
+                        Console.Beep(1000, 300);
+                        Console.Beep(800, 300);
+                    }
                 }
                 else
                 {
