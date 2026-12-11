@@ -41,7 +41,7 @@ All settings come from environment variables, so no secrets or machine-specific 
 | `BUSYBEAR_BUNDLED_FONTS` | No | Set to `1` to use the bundled fonts on Windows (to test the Linux font path) | Windows fonts on Windows, bundled fonts elsewhere |
 | `BUSYBEAR_NO_PAUSE` | No | Set to `1` to skip the "Press Enter to exit" prompt | Pauses only when run interactively |
 
-The app exits with code `0` on success and `1` on a fatal error, so schedulers and CI pipelines can detect failures.
+The app exits with code `0` only when every record was processed. It exits `1` if any record failed or a fatal error stopped the run, so schedulers and CI pipelines can detect partial failures too (see [Error handling](#error-handling)).
 
 ## Running locally
 
@@ -97,6 +97,24 @@ Each attendance cell in the export has the form `[TYPE]-[REASON]`, for example `
 
 The rules and the full reason list live in [`AttendanceCodeClassifier.cs`](busy_bear_console_app_v3/AttendanceCodeClassifier.cs). Only periods 1–7 are read; the export's period 8 and 9 columns are ignored on purpose.
 
+## Error handling
+
+A run never reports success while data quietly went missing.
+
+| Situation | What happens |
+|---|---|
+| A CSV line can't be parsed (bad date, too few columns, missing Student ID or date in attendance, malformed name) | Logged as `<File> line N: <reason>` and skipped; the rest of the file is still read |
+| An input file can't be read | Logged as an error; that file is treated as empty |
+| A record fails to upload, or a total-absences name matches no student | Logged with its position (`record 15 of 640`); the rest of the upload continues |
+| The database can't be reached, or data can't be loaded back | Fatal: the run stops immediately rather than producing empty or wrong reports |
+| An attendance code from another school | Not an error; ignored by design |
+
+Reports are still generated from the good data. At the end, the app prints a summary of every error and exits `1` if there were any. On Windows, rising tones mean success and falling tones mean the run finished with errors.
+
+Line numbers match a spreadsheet (the header is line 1). Error messages identify records by line number or position, never by name or student ID, so logs, including CI logs, don't contain personal data.
+
+All five parsers share one per-line loop (`CsvImporter.ForEachDataLine`) and all uploads share one per-record loop (`SqlServerUploader.UploadEach`), so these rules are written once and apply everywhere.
+
 ## Tests
 
 The `busy_bear_console_app_v3.Tests` project uses xUnit. Tests cover the logic most likely to break silently:
@@ -105,6 +123,10 @@ The `busy_bear_console_app_v3.Tests` project uses xUnit. Tests cover the logic m
 |---|---|
 | `CsvDateParser` | Single- and double-digit dates, leap days, surrounding spaces, rejection of invalid dates and other formats, and a regression test for a past bug where the month was read as minutes |
 | `AttendanceCodeClassifier` | Every attendance type, blank reasons, codes from other schools and malformed values being ignored, and a regression test for unexcused reasons ending in "L" once being counted as excused |
+| `CsvImporter` | The shared per-line rules (line numbers, blank lines, too few columns, missing files), each parser's own columns, and regression tests for bugs fixed along the way: one bad line discarding every student, one bad line stopping the advisor list, and malformed lines being skipped silently |
+| `ErrorLog` and `Program.ExitCodeFor` | Errors are recorded in order, and any error makes the run exit `1` |
+
+The uploader isn't unit tested because it needs a real database. It's covered by end-to-end runs: locally against a development database (clean data exits `0`; data with a bad row and an unmatched name exits `1` with both errors listed), and by the deploy smoke test on every push.
 
 How the attendance rules were changed safely: the original regular-expression rules were first pinned down with characterization tests that recorded what they did. The correct rules were then written as tests, confirmed failing against the old code, and made to pass by the rewrite. Only the intended behavior changed.
 
@@ -152,7 +174,7 @@ Runs only on `main`, only after the build succeeds, and one at a time (`concurre
 
 1. **Join the lab network.** The runner joins the Tailscale tailnet as a temporary, ephemeral `tag:ci` device. Authentication uses **OIDC workload identity federation**: GitHub presents a short-lived signed token, and Tailscale accepts it only for this repository's `main` branch. No Tailscale secret is stored anywhere.
 2. **Connect.** SSH to the server as a dedicated `deploy` service account, verifying the server's host key against a pinned value.
-3. **Deploy and smoke test.** The commit SHA is passed as the only input. On the server, a **forced command** runs a root-owned deploy script that validates the tag, pulls that exact image, and runs the app once. The app's exit code becomes the job's result.
+3. **Deploy and smoke test.** The commit SHA is passed as the only input. On the server, a **forced command** runs a root-owned deploy script that validates the tag, pulls that exact image, and runs the app once. The app's exit code becomes the job's result, so a run in which any record failed fails the deploy job.
 
 ### Security design
 
@@ -197,6 +219,7 @@ The Compose file and server setup are documented in the separate Crab Lab infras
 - Removed hard-coded secrets: the connection string moved to an environment variable
 - Removed Windows-only assumptions: configurable input/output folders, bundled fonts with a custom PDFsharp font resolver, Windows-only calls guarded
 - Fixed date parsing (explicit formats, culture-independent) so results are the same on any machine, and moved it into one tested helper
+- Per-record error counting: every bad line or failed upload is reported, and any failure makes the run exit `1` instead of silently succeeding
 - Replaced hard-to-read regular-expression attendance rules with an explicit type table and reason list, fixing unexcused absences that were counted as excused
 - Unattended-friendly: proper exit codes and no keyboard prompt when nothing is attached
 - Dependency audit: vulnerable packages updated; remaining ImageSharp 2.x advisories reviewed and documented as unreachable (see `Directory.Build.props`)
@@ -213,7 +236,7 @@ The Compose file and server setup are documented in the separate Crab Lab infras
 - [x] Update workflow actions to their Node.js 24 versions, with Dependabot for future updates
 - [x] Unit tests for date parsing and attendance code classification
 - [x] Run unit tests in the pipeline before publishing the image
-- [ ] Count per-record errors so partial failures exit with a failure code
+- [x] Count per-record errors so partial failures exit with a failure code
 - [ ] Make repeated runs safe (no duplicated schedule rows)
 - [ ] Branch protection and a required approval before deploys (GitHub Environments)
 - [ ] Scan the image for vulnerabilities before publishing it
