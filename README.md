@@ -40,6 +40,7 @@ All settings come from environment variables, so no secrets or machine-specific 
 | `BUSYBEAR_OUTPUT_DIR` | No | Base folder for reports (a dated subfolder is created per run) | `Desktop/Reports` |
 | `BUSYBEAR_BUNDLED_FONTS` | No | Set to `1` to use the bundled fonts on Windows (to test the Linux font path) | Windows fonts on Windows, bundled fonts elsewhere |
 | `BUSYBEAR_NO_PAUSE` | No | Set to `1` to skip the "Press Enter to exit" prompt | Pauses only when run interactively |
+| `BUSYBEAR_ALLOW_LARGE_DELETE` | No | Set to `1` for one run to allow removing more than the safety limit of rows no longer in an export (for example at the start of a new school year); see [Re-runs and removed records](#re-runs-and-removed-records) | Large removals are refused |
 
 The app exits with code `0` only when every record was processed. It exits `1` if any record failed or a fatal error stopped the run, so schedulers and CI pipelines can detect partial failures too (see [Error handling](#error-handling)).
 
@@ -77,7 +78,19 @@ The schema lives in [`db/schema.sql`](db/schema.sql) (tables and foreign keys on
 
 1. Create an empty database (for example `BusyBear`)
 2. Run `db/schema.sql` against it
-3. Create a login for the app with only `db_datareader` and `db_datawriter`, so the app can read and write rows but cannot change the schema or manage accounts
+3. Run each script in [`db/migrations/`](db/migrations) in numbered order
+4. Create a login for the app with only `db_datareader` and `db_datawriter`, so the app can read and write rows but cannot change the schema or manage accounts
+
+### Migrations
+
+`schema.sql` is the baseline. Every later change to the database's structure is a numbered, committed migration script, applied in order on top of it:
+
+| Migration | Change |
+|---|---|
+| `001_add_unique_keys.sql` | Unique constraints on each table's natural key, so the database itself rejects duplicate rows |
+| `002_add_last_import_id.sql` | `LastImportId` on attendance and schedule records, used to find rows that are no longer in an export |
+
+Every migration is idempotent: it checks whether its change already exists first, so running it again changes nothing. Migrations run as the database admin, since the app's own login deliberately can't change the schema. A migration is applied **before** merging any code that depends on it. A migration that's already been applied is never edited; corrections go in a new one.
 
 ## Attendance codes
 
@@ -115,6 +128,27 @@ Line numbers match a spreadsheet (the header is line 1). Error messages identify
 
 All five parsers share one per-line loop (`CsvImporter.ForEachDataLine`) and all uploads share one per-record loop (`SqlServerUploader.UploadEach`), so these rules are written once and apply everywhere.
 
+## Re-runs and removed records
+
+Running the import again is safe. Every upload matches existing rows on the table's natural key (for example student, period and term for schedules) and updates them instead of adding copies, and the database's unique constraints reject any duplicate the code might attempt.
+
+Each export is the complete current picture of its data, so some tables are kept identical to their latest export:
+
+| Data | After an import |
+|---|---|
+| Attendance, schedules | Match the export exactly: rows that are no longer in it are removed |
+| Advisors | Match the export (a student missing from the advisor file has their advisor cleared) |
+| Grades | Added and updated, never removed, so earlier semesters are kept |
+| Total absences, students | Added and updated, never removed, so a student who has left keeps their last known total |
+
+Each run has a unique import ID, and every attendance and schedule row it inserts or updates is marked with it. Rows still carrying an older ID are the ones no longer in the export. They're removed only when it's clearly safe:
+
+1. The export was read and has at least one record. An empty export never wipes a table.
+2. The export parsed and uploaded with zero errors. Otherwise a line that failed to parse would look like a removed row.
+3. The removal isn't suspiciously large: more than **100 rows and more than 25%** of the table is refused, unless `BUSYBEAR_ALLOW_LARGE_DELETE=1` is set for that run. Requiring both keeps small tables early in the school year correctable, while catching something like an accidentally date-filtered export later in the year.
+
+A refusal is an error, so the run exits `1` and the pipeline fails before any data is removed.
+
 ## Tests
 
 The `busy_bear_console_app_v3.Tests` project uses xUnit. Tests cover the logic most likely to break silently:
@@ -125,8 +159,9 @@ The `busy_bear_console_app_v3.Tests` project uses xUnit. Tests cover the logic m
 | `AttendanceCodeClassifier` | Every attendance type, blank reasons, codes from other schools and malformed values being ignored, and a regression test for unexcused reasons ending in "L" once being counted as excused |
 | `CsvImporter` | The shared per-line rules (line numbers, blank lines, too few columns, missing files), each parser's own columns, and regression tests for bugs fixed along the way: one bad line discarding every student, one bad line stopping the advisor list, and malformed lines being skipped silently |
 | `ErrorLog` and `Program.ExitCodeFor` | Errors are recorded in order, and any error makes the run exit `1` |
+| `StaleRowCleanup` | When removing rows that are no longer in an export is allowed or refused, including the exact boundaries of the safety limit (100 rows, 101 rows at exactly 25%, 101 rows just over 25%) |
 
-The uploader isn't unit tested because it needs a real database. It's covered by end-to-end runs: locally against a development database (clean data exits `0`; data with a bad row and an unmatched name exits `1` with both errors listed), and by the deploy smoke test on every push.
+The uploader and the SQL it runs aren't unit tested, because they need a real database. They're covered by end-to-end runs: locally against a development database (clean data exits `0`; data with a bad row and an unmatched name exits `1` with both errors listed), by the deploy smoke test on every push, and by checks on the server's database after each database change (for example: a deliberate duplicate insert rejected by the unique constraints, one extra schedule row removed by the next import, and 101 extra rows refused by the safety limit until the override was set).
 
 How the attendance rules were changed safely: the original regular-expression rules were first pinned down with characterization tests that recorded what they did. The correct rules were then written as tests, confirmed failing against the old code, and made to pass by the rewrite. Only the intended behavior changed.
 
@@ -220,6 +255,8 @@ The Compose file and server setup are documented in the separate Crab Lab infras
 - Removed Windows-only assumptions: configurable input/output folders, bundled fonts with a custom PDFsharp font resolver, Windows-only calls guarded
 - Fixed date parsing (explicit formats, culture-independent) so results are the same on any machine, and moved it into one tested helper
 - Per-record error counting: every bad line or failed upload is reported, and any failure makes the run exit `1` instead of silently succeeding
+- Safe re-runs: uploads match on each table's natural key, the database enforces those keys with unique constraints, and attendance and schedules mirror their export with guarded removal of rows that disappeared
+- Fixed schedules losing a semester: a student's classes in the same period in S1 and S2 were collapsed into one row
 - Replaced hard-to-read regular-expression attendance rules with an explicit type table and reason list, fixing unexcused absences that were counted as excused
 - Unattended-friendly: proper exit codes and no keyboard prompt when nothing is attached
 - Dependency audit: vulnerable packages updated; remaining ImageSharp 2.x advisories reviewed and documented as unreachable (see `Directory.Build.props`)
@@ -237,7 +274,11 @@ The Compose file and server setup are documented in the separate Crab Lab infras
 - [x] Unit tests for date parsing and attendance code classification
 - [x] Run unit tests in the pipeline before publishing the image
 - [x] Count per-record errors so partial failures exit with a failure code
-- [ ] Make repeated runs safe (no duplicated schedule rows)
+- [x] Make repeated runs safe: natural-key matching, unique constraints (migration 001), and guarded removal of records no longer in an export (migration 002)
 - [ ] Branch protection and a required approval before deploys (GitHub Environments)
 - [ ] Scan the image for vulnerabilities before publishing it
+- [ ] Apply database migrations automatically on deploy
+- [ ] Show grades from more than one semester (needs a term for each grade; the grade export doesn't include one)
+- [ ] Mark students who no longer appear in any export as inactive and leave them out of the reports, without deleting their history
+- [ ] Pull request template, and `gh` CLI with auto-merge once checks pass
 - [ ] Consolidate the PDF generator classes
