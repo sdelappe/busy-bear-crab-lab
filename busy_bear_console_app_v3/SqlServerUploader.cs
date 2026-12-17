@@ -119,10 +119,12 @@ namespace busy_bear_console_app_v3
             {
                 using var cmd = new SqlCommand(@"
                     MERGE INTO ScheduleRecords AS target
-                    USING (SELECT @StudentId AS StudentId, @Period AS Period) AS source
-                    ON target.StudentId = source.StudentId AND target.Period = source.Period
+                    USING (SELECT @StudentId AS StudentId, @Period AS Period, @Term AS Term) AS source
+                    ON target.StudentId = source.StudentId
+                       AND target.Period = source.Period
+                       AND target.Term = source.Term
                     WHEN MATCHED THEN
-                        UPDATE SET Description = @Description, Term = @Term
+                        UPDATE SET Description = @Description
                     WHEN NOT MATCHED THEN
                         INSERT (StudentId, Period, Description, Term)
                         VALUES (@StudentId, @Period, @Description, @Term);", connection);
