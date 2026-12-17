@@ -108,14 +108,24 @@ namespace busy_bear_console_app_v3
                 string totalAbsencesPath = Path.Combine(dataDir, "anon_tot_abs_test_v3.csv");
 
                 var errors = new ErrorLog();
+                var importId = Guid.NewGuid();   // identifies this run's rows
+                bool allowLargeDelete = Environment.GetEnvironmentVariable("BUSYBEAR_ALLOW_LARGE_DELETE") == "1";
 
-                // Parse the csv files
+                // Parse the csv files. Attendance and schedules track their own errors,
+                // because rows are only removed from those tables when their export was clean.
                 var studentsX = CsvImporter.ParseStudents(gradePath, errors);
-                var attendanceRecords = CsvImporter.ParseAttendanceCsv(attendancePath, errors);
-                var gradeRecords = CsvImporter.ParseGradeCsv(gradePath, errors);
-                var scheduleRecords = CsvImporter.ParseScheduleCsv(schedulePath, errors);
-                var advisors = CsvImporter.LoadAdvisorMap(advisorPath, errors);
 
+                int errorsBefore = errors.Count;
+                var attendanceRecords = CsvImporter.ParseAttendanceCsv(attendancePath, errors);
+                bool attendanceHadErrors = errors.Count > errorsBefore;
+
+                var gradeRecords = CsvImporter.ParseGradeCsv(gradePath, errors);
+
+                errorsBefore = errors.Count;
+                var scheduleRecords = CsvImporter.ParseScheduleCsv(schedulePath, errors);
+                bool schedulesHadErrors = errors.Count > errorsBefore;
+
+                var advisors = CsvImporter.LoadAdvisorMap(advisorPath, errors);
                 var studentTotalAbsences = CsvImporter.ParseTotalAbsences(totalAbsencesPath, errors);
 
                 foreach (var s in studentsX)
@@ -129,12 +139,25 @@ namespace busy_bear_console_app_v3
 
                 // Upload to SQL Server
                 SqlServerUploader.UploadStudents(connectionString, studentsX, errors);
-                SqlServerUploader.UploadAttendance(connectionString, attendanceRecords, errors);
+
+                errorsBefore = errors.Count;
+                SqlServerUploader.UploadAttendance(connectionString, attendanceRecords, importId, errors);
+                attendanceHadErrors |= errors.Count > errorsBefore;
+
                 SqlServerUploader.UploadGrades(connectionString, gradeRecords, errors);
-                SqlServerUploader.UploadSchedules(connectionString, scheduleRecords, errors);
+
+                errorsBefore = errors.Count;
+                SqlServerUploader.UploadSchedules(connectionString, scheduleRecords, importId, errors);
+                schedulesHadErrors |= errors.Count > errorsBefore;
 
                 // Update each student's total absences (matched by name)
                 SqlServerUploader.UpdateStudentAbsences(connectionString, studentTotalAbsences, errors);
+
+                // Attendance and schedules mirror their export: remove rows this import didn't see, when it's safe.
+                StaleRowCleanup.Run(connectionString, "AttendanceRecords", "Attendance", attendanceRecords.Count,
+                    attendanceHadErrors, importId, allowLargeDelete, errors);
+                StaleRowCleanup.Run(connectionString, "ScheduleRecords", "Schedules", scheduleRecords.Count,
+                    schedulesHadErrors, importId, allowLargeDelete, errors);
 
                 // Load updated data back from SQL Server
                 var allStudents = SqlServerUploader.LoadStudents(connectionString);

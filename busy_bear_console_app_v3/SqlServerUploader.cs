@@ -89,7 +89,7 @@ namespace busy_bear_console_app_v3
             });
         }
 
-        public static void UploadAttendance(string connectionString, List<AttendanceRecord> attendance, ErrorLog errors)
+        public static void UploadAttendance(string connectionString, List<AttendanceRecord> attendance, Guid importId, ErrorLog errors)
         {
             UploadEach(connectionString, attendance, "Attendance", errors, (connection, record) =>
             {
@@ -98,10 +98,10 @@ namespace busy_bear_console_app_v3
                     USING (SELECT @StudentId AS StudentId, @Date AS Date, @Period AS Period) AS source
                     ON target.StudentId = source.StudentId AND target.Date = source.Date AND target.Period = source.Period
                     WHEN MATCHED THEN
-                        UPDATE SET Code = @Code, Type = @Type, Day = @Day
+                        UPDATE SET Code = @Code, Type = @Type, Day = @Day, LastImportId = @ImportId
                     WHEN NOT MATCHED THEN
-                        INSERT (StudentId, Date, Day, Period, Code, Type)
-                        VALUES (@StudentId, @Date, @Day, @Period, @Code, @Type);", connection);
+                        INSERT (StudentId, Date, Day, Period, Code, Type, LastImportId)
+                        VALUES (@StudentId, @Date, @Day, @Period, @Code, @Type, @ImportId);", connection);
 
                 cmd.Parameters.AddWithValue("@StudentId", record.StudentId);
                 cmd.Parameters.AddWithValue("@Date", record.Date);
@@ -109,11 +109,12 @@ namespace busy_bear_console_app_v3
                 cmd.Parameters.AddWithValue("@Period", record.Period);
                 cmd.Parameters.AddWithValue("@Code", record.Code);
                 cmd.Parameters.AddWithValue("@Type", record.Type);
+                cmd.Parameters.AddWithValue("@ImportId", importId);
                 cmd.ExecuteNonQuery();
             });
         }
 
-        public static void UploadSchedules(string connectionString, List<ScheduleRecord> schedules, ErrorLog errors)
+        public static void UploadSchedules(string connectionString, List<ScheduleRecord> schedules, Guid importId, ErrorLog errors)
         {
             UploadEach(connectionString, schedules, "Schedule", errors, (connection, schedule) =>
             {
@@ -124,15 +125,16 @@ namespace busy_bear_console_app_v3
                        AND target.Period = source.Period
                        AND target.Term = source.Term
                     WHEN MATCHED THEN
-                        UPDATE SET Description = @Description
+                        UPDATE SET Description = @Description, LastImportId = @ImportId
                     WHEN NOT MATCHED THEN
-                        INSERT (StudentId, Period, Description, Term)
-                        VALUES (@StudentId, @Period, @Description, @Term);", connection);
+                        INSERT (StudentId, Period, Description, Term, LastImportId)
+                        VALUES (@StudentId, @Period, @Description, @Term, @ImportId);", connection);
 
                 cmd.Parameters.AddWithValue("@StudentId", schedule.StudentId);
                 cmd.Parameters.AddWithValue("@Period", schedule.Period);
                 cmd.Parameters.AddWithValue("@Description", schedule.Description);
                 cmd.Parameters.AddWithValue("@Term", schedule.Term);
+                cmd.Parameters.AddWithValue("@ImportId", importId);
                 cmd.ExecuteNonQuery();
             });
         }
@@ -163,6 +165,50 @@ namespace busy_bear_console_app_v3
                 }
             });
         }
+
+        // ---------- Stale rows (rows the current import didn't see) ----------
+
+        // A table name can't be a SQL parameter, so it's checked against this list
+        // before it's put into the SQL text. That keeps the query safe from injection.
+        private static readonly HashSet<string> MirroredTables =
+            new HashSet<string> { "AttendanceRecords", "ScheduleRecords" };
+
+        private static string CheckedTable(string table)
+        {
+            if (!MirroredTables.Contains(table))
+            {
+                throw new ArgumentException($"{table} is not a mirrored table");
+            }
+            return table;
+        }
+
+        public static (int Stale, int Total) CountStaleRows(string connectionString, string table, Guid importId)
+        {
+            using var conn = new SqlConnection(connectionString);
+            conn.Open();
+            using var cmd = new SqlCommand($@"
+                SELECT SUM(CASE WHEN LastImportId IS NULL OR LastImportId <> @ImportId THEN 1 ELSE 0 END),
+                       COUNT(*)
+                FROM dbo.{CheckedTable(table)};", conn);
+            cmd.Parameters.AddWithValue("@ImportId", importId);
+
+            using var reader = cmd.ExecuteReader();
+            reader.Read();
+            int stale = reader.IsDBNull(0) ? 0 : reader.GetInt32(0);  // SUM of an empty table is NULL
+            return (stale, reader.GetInt32(1));
+        }
+
+        public static int DeleteStaleRows(string connectionString, string table, Guid importId)
+        {
+            using var conn = new SqlConnection(connectionString);
+            conn.Open();
+            using var cmd = new SqlCommand($@"
+                DELETE FROM dbo.{CheckedTable(table)}
+                WHERE LastImportId IS NULL OR LastImportId <> @ImportId;", conn);
+            cmd.Parameters.AddWithValue("@ImportId", importId);
+            return cmd.ExecuteNonQuery();
+        }
+
 
         // ---------- Loads ----------
         // No try/catch here on purpose: if the data can't be read back,
