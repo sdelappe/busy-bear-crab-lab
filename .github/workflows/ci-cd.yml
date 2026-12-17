@@ -60,6 +60,7 @@ jobs:
 
   deploy:
     name: Deploy to crablab01 and smoke test
+    environment: production
     needs: build
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
