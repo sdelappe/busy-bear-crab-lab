@@ -175,15 +175,16 @@ Every push to `main` builds, tests, checks, publishes and deploys the app automa
 
 ```mermaid
 flowchart LR
-    Dev[Push to main] --> Build
+    Dev[Pull request merged to main] --> Build
 
     subgraph GH["GitHub Actions (GitHub-hosted runners)"]
         Build["Build job<br/>restore + dependency audit<br/>Release build<br/>unit tests<br/>Docker build"]
+        Approve{{"Approval<br/>production environment"}}
         Deploy["Deploy job<br/>join tailnet as tag:ci<br/>SSH as deploy"]
     end
 
     Build -- "push :commit-sha, :latest" --> GHCR[(GHCR<br/>private registry)]
-    Build -- "needs: build" --> Deploy
+    Build -- "needs: build" --> Approve --> Deploy
     Deploy -- "Tailscale, SSH port 22 only" --> Server
 
     subgraph Server["crablab01 (home lab)"]
@@ -193,6 +194,21 @@ flowchart LR
     GHCR -- "pull image (read-only token)" --> Script
     Run -- "exit code 0 / non-zero" --> Deploy
 ```
+
+### How a change reaches the server
+
+Every change follows the same path, and GitHub enforces each step:
+
+**branch → pull request → build and tests pass → merge → approval → deploy**
+
+- **`main` is protected by a ruleset:** changes must come through a pull request, the build job (`Build, audit and publish image`) must pass, and force pushes and branch deletion are blocked. There's no bypass, including for the repository owner.
+- **Deploys need an approval.** The deploy job runs in the `production` environment, which requires a reviewer and only accepts deployments from `main`. A deploy waits until it's approved, so merging and releasing are separate decisions.
+
+![A direct push to main rejected by the branch ruleset](docs/images/push-to-main-rejected.png)
+
+![The deploy job waiting for approval in the production environment](docs/images/deploy-waiting-for-approval.png)
+
+Documentation-only pull requests run the pipeline too. `[skip ci]` isn't used, because a skipped build never reports the required check, so the pull request couldn't be merged.
 
 ### Build job
 
@@ -205,9 +221,9 @@ Pull requests run the build, audit, tests and Docker build, but never publish or
 
 ### Deploy job
 
-Runs only on `main`, only after the build succeeds, and one at a time (`concurrency`).
+Runs only on `main`, only after the build succeeds, only after an approval in the `production` environment, and one at a time (`concurrency`).
 
-1. **Join the lab network.** The runner joins the Tailscale tailnet as a temporary, ephemeral `tag:ci` device. Authentication uses **OIDC workload identity federation**: GitHub presents a short-lived signed token, and Tailscale accepts it only for this repository's `main` branch. No Tailscale secret is stored anywhere.
+1. **Join the lab network.** The runner joins the Tailscale tailnet as a temporary, ephemeral `tag:ci` device. Authentication uses **OIDC workload identity federation**: GitHub presents a short-lived signed token, and Tailscale accepts it only from this repository's `production` environment, which means only after the deploy has been approved. No Tailscale secret is stored anywhere.
 2. **Connect.** SSH to the server as a dedicated `deploy` service account, verifying the server's host key against a pinned value.
 3. **Deploy and smoke test.** The commit SHA is passed as the only input. On the server, a **forced command** runs a root-owned deploy script that validates the tag, pulls that exact image, and runs the app once. The app's exit code becomes the job's result, so a run in which any record failed fails the deploy job.
 
@@ -215,8 +231,10 @@ Runs only on `main`, only after the build succeeds, and one at a time (`concurre
 
 | Control | What it limits |
 |---|---|
+| Branch ruleset | Nothing reaches `main` without a pull request and a passing build; no force pushes or deletions, and no bypass |
+| Deployment approval | The deploy job waits for a reviewer in the `production` environment, which only accepts deployments from `main` |
 | Tailscale ACLs | `tag:ci` devices can reach only TCP port 22 on the deploy server; policy tests enforce this on every policy change |
-| OIDC subject pinning | Only workflows from this repo's `main` branch (matched by immutable owner and repo IDs) can join the tailnet |
+| OIDC subject pinning | Only jobs in this repo's `production` environment (matched by immutable owner and repo IDs) can join the tailnet, so an unapproved job can't reach the server |
 | Forced-command SSH key | The pipeline's key can only run the deploy script: no shell, no port forwarding. Other commands are refused |
 | Input validation | The deploy script accepts only `latest` or a 40-character commit SHA |
 | Service account | Deploys run as `deploy`, not a personal account |
@@ -275,7 +293,7 @@ The Compose file and server setup are documented in the separate Crab Lab infras
 - [x] Run unit tests in the pipeline before publishing the image
 - [x] Count per-record errors so partial failures exit with a failure code
 - [x] Make repeated runs safe: natural-key matching, unique constraints (migration 001), and guarded removal of records no longer in an export (migration 002)
-- [ ] Branch protection and a required approval before deploys (GitHub Environments)
+- [x] Branch protection (ruleset) and a required approval before deploys (GitHub Environments)
 - [ ] Scan the image for vulnerabilities before publishing it
 - [ ] Apply database migrations automatically on deploy
 - [ ] Show grades from more than one semester (needs a term for each grade; the grade export doesn't include one)
