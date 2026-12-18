@@ -206,8 +206,6 @@ Every change follows the same path, and GitHub enforces each step:
 
 ![A direct push to main rejected by the branch ruleset](docs/images/push-to-main-rejected.png)
 
-![The deploy job waiting for approval in the production environment](docs/images/deploy-waiting-for-approval.png)
-
 Documentation-only pull requests run the pipeline too. `[skip ci]` isn't used, because a skipped build never reports the required check, so the pull request couldn't be merged.
 
 ### Build job
