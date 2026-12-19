@@ -205,6 +205,8 @@ Every change follows the same path, and GitHub enforces each step:
 - **Deploys need an approval.** The deploy job runs in the `production` environment, which requires a reviewer and only accepts deployments from `main`. A deploy waits until it's approved, so merging and releasing are separate decisions.
 
 ![A direct push to main rejected by the branch ruleset](docs/images/push-to-main-rejected.png)
+![The deploy job waiting for approval in the production environment](docs/images/deploy-waiting-for-approval.png)
+![A complete run: build and tests, approval, then deploy, all green](docs/images/pipeline-run-approved.png)
 
 Documentation-only pull requests run the pipeline too. `[skip ci]` isn't used, because a skipped build never reports the required check, so the pull request couldn't be merged.
 
