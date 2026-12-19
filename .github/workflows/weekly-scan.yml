@@ -1,0 +1,89 @@
+name: Weekly image scan
+
+# Rescans the most recently published image for vulnerabilities disclosed since it was built.
+on:
+  schedule:
+    - cron: '17 14 * * 1'   # Mondays at 14:17 UTC (6:17 a.m. Pacific standard time)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  fetch:
+    name: Fetch the published image
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+
+    steps:
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Pull the latest image and save it to a file
+        run: |
+          docker pull "${{ env.IMAGE }}:latest"
+          docker save --output "${{ runner.temp }}/image.tar" "${{ env.IMAGE }}:latest"
+
+      - name: Hand the image to the scan job
+        uses: actions/upload-artifact@v5
+        with:
+          name: image
+          path: ${{ runner.temp }}/image.tar
+          retention-days: 1
+
+  scan:
+    name: Rescan published image
+    needs: fetch
+    runs-on: ubuntu-latest
+    # Read-only and no secrets, same as the pipeline's scan job.
+    env:
+      TRIVY_DISABLE_VEX_NOTICE: 'true'
+
+    steps:
+      - name: Check out code (for .trivyignore.yaml)
+        uses: actions/checkout@v7
+
+      - name: Get the image
+        uses: actions/download-artifact@v5
+        with:
+          name: image
+          path: ${{ runner.temp }}
+
+      - name: Fail on fixable critical or high vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.76.1
+          input: ${{ runner.temp }}/image.tar
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
+          trivyignores: .trivyignore.yaml
+
+      - name: Report every finding
+        if: always()
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.76.1
+          input: ${{ runner.temp }}/image.tar
+          format: table
+          output: trivy-report.txt
+          exit-code: '0'
+
+      - name: Add the report to the run summary
+        if: always()
+        run: |
+          {
+            echo '### Trivy findings (all severities)'
+            echo '```'
+            cat trivy-report.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
