@@ -6,9 +6,9 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Default for every job: read the code, nothing else. Jobs that need more ask for it.
 permissions:
   contents: read
-  packages: write
 
 env:
   SOLUTION: busy_bear_console_app_v3.sln
@@ -16,7 +16,7 @@ env:
 
 jobs:
   build:
-    name: Build, audit and publish image
+    name: Build and test
     runs-on: ubuntu-latest
 
     steps:
@@ -41,27 +41,101 @@ jobs:
       - name: Run unit tests
         run: dotnet test ${{ env.SOLUTION }} -c Release --no-build
 
+      - name: Build image (not pushed yet)
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          push: false
+          tags: |
+            ${{ env.IMAGE }}:${{ github.sha }}
+            ${{ env.IMAGE }}:latest
+
+      - name: Save image to a file
+        run: docker save --output "${{ runner.temp }}/image.tar" "${{ env.IMAGE }}:${{ github.sha }}" "${{ env.IMAGE }}:latest"
+
+      - name: Hand the image to the next jobs
+        uses: actions/upload-artifact@v5
+        with:
+          name: image
+          path: ${{ runner.temp }}/image.tar
+          retention-days: 1
+
+  scan:
+    name: Scan image
+    needs: build
+    runs-on: ubuntu-latest
+    # Read-only and no secrets: the scanner is third-party code, so it gets nothing worth stealing.
+
+    steps:
+      - name: Get the image
+        uses: actions/download-artifact@v5
+        with:
+          name: image
+          path: ${{ runner.temp }}
+
+      - name: Fail on fixable critical or high vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.76.1
+          input: ${{ runner.temp }}/image.tar
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: '1'
+
+      - name: Report every finding
+        if: always()
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.76.1
+          input: ${{ runner.temp }}/image.tar
+          format: table
+          output: trivy-report.txt
+          exit-code: '0'
+
+      - name: Add the report to the run summary
+        if: always()
+        run: |
+          {
+            echo '### Trivy findings (all severities)'
+            echo '```'
+            cat trivy-report.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  publish:
+    name: Publish image
+    needs: [build, scan]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+
+    steps:
+      - name: Get the image
+        uses: actions/download-artifact@v5
+        with:
+          name: image
+          path: ${{ runner.temp }}
+
+      - name: Load the image
+        run: docker load --input "${{ runner.temp }}/image.tar"
+
       - name: Log in to GitHub Container Registry
-        if: github.event_name != 'pull_request'
         uses: docker/login-action@v4
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push image
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          push: ${{ github.event_name != 'pull_request' }}
-          tags: |
-            ${{ env.IMAGE }}:${{ github.sha }}
-            ${{ env.IMAGE }}:latest
+      - name: Push the scanned image
+        run: docker push --all-tags "${{ env.IMAGE }}"
 
   deploy:
     name: Deploy to crablab01 and smoke test
     environment: production
-    needs: build
+    needs: publish
     if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     concurrency: deploy-crablab01
