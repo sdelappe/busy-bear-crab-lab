@@ -68,6 +68,9 @@ jobs:
     # Read-only and no secrets: the scanner is third-party code, so it gets nothing worth stealing.
 
     steps:
+      - name: Check out code (for .trivyignore.yaml)
+        uses: actions/checkout@v7
+
       - name: Get the image
         uses: actions/download-artifact@v5
         with:
@@ -82,6 +85,7 @@ jobs:
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: '1'
+          trivyignores: .trivyignore.yaml
 
       - name: Report every finding
         if: always()

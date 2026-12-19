@@ -1,0 +1,22 @@
+# Reviewed exceptions for the Trivy image scan.
+# Each entry needs a reason and an expiry date. When an entry expires, the scan fails again,
+# which forces a fresh review instead of a permanent silent exception.
+# The same risk is suppressed for the NuGet audit in Directory.Build.props (by GHSA ID).
+
+vulnerabilities:
+  - id: CVE-2026-106110
+    statement: >-
+      ImageSharp TIFF CCITT T4 encoder. Not reachable: the app uses ImageSharp only through
+      OxyPlot to render its own charts to PNG and never encodes TIFF. No fix on the 2.x line
+      that OxyPlot.ImageSharp 2.2 uses; fixed in 3.2.0 and 4.1.2 (upgrade is on the roadmap).
+    expired_at: 2027-03-19
+  - id: CVE-2026-106113
+    statement: >-
+      ImageSharp HistogramEqualization. Not reachable: the app never runs histogram
+      equalization. No fix on the 2.x line; fixed in 3.2.0 and 4.1.2.
+    expired_at: 2027-03-19
+  - id: CVE-2026-106115
+    statement: >-
+      ImageSharp TIFF CCITT T6 encoder. Not reachable: the app never encodes TIFF.
+      No fix on the 2.x line; fixed in 3.2.0 and 4.1.2.
+    expired_at: 2027-03-19
